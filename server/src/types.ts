@@ -50,7 +50,12 @@ export type ClosePollPayload = {
   pollId: number;
 };
 
+export type RoomJoinAck =
+  | { ok: true; room: string }
+  | { ok: false; reason: "Salle inconnue" };
+
 export interface ClientToServerEvents {
+  "room:join"(payload: unknown, ack: (response: RoomJoinAck) => void): void;
   joinRoom(payload: unknown): void;
   leaveRoom(payload: unknown): void;
   createPoll(payload: unknown): void;
@@ -59,6 +64,7 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
+  "room:members"(members: string[]): void;
   roomStats(stats: RoomStats): void;
   pollCreated(poll: Poll): void;
   pollClosed(results: Results): void;
