@@ -58,6 +58,35 @@
 
       let currentRoom = null;
 
+      function renderPoll(poll, results, closed) {
+        pollContainer.replaceChildren();
+
+        const question = document.createElement("h3");
+        question.textContent = poll.question;
+        pollContainer.append(question);
+
+        if (closed) {
+          const closedLabel = document.createElement("p");
+          closedLabel.textContent = "Sondage clos";
+          pollContainer.append(closedLabel);
+        }
+
+        for (const choice of poll.choices) {
+          const row = document.createElement("div");
+
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = choice;
+          button.disabled = closed;
+
+          const result = document.createElement("span");
+          result.textContent = ` : ${results[choice] ?? 0}`;
+
+          row.append(button, result);
+          pollContainer.append(row);
+        }
+      }
+
       socket.on("rooms:list", (rooms) => {
         roomsContainer.replaceChildren();
 
@@ -97,6 +126,16 @@
           item.textContent = member;
           membersContainer.append(item);
         }
+      });
+
+      socket.on("poll:opened", (data) => {
+        if (data.poll.room !== currentRoom) return;
+        renderPoll(data.poll, data.results, false);
+      });
+
+      socket.on("poll:closed", (data) => {
+        if (data.poll.room !== currentRoom) return;
+        renderPoll(data.poll, data.results, true);
       });
     </script>
   </body>

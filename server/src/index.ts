@@ -1,7 +1,7 @@
 import express from "express";
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { computeResults, getMembers, getOpenPoll, roomKey } from "./helpers";
+import { computeResults, getCurrentPoll, getMembers, getOpenPoll, roomKey } from "./helpers";
 import { participants, polls, ROOMS, takeNextPollId } from "./state";
 import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
 import { isJoinRoomPayload, isPollClosePayload, isPollOpenPayload } from "./types";
@@ -153,8 +153,24 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
 
     const existing = participants.get(pseudo);
     if (existing?.room === payload.room) {
-      socket.emit("room:members", { room: payload.room, members: getMembers(payload.room) });
       respond({ ok: true, room: payload.room });
+      socket.emit("room:members", { room: payload.room, members: getMembers(payload.room) });
+
+      const currentPoll = getCurrentPoll(payload.room);
+      if (currentPoll !== null) {
+        if (currentPoll.open) {
+          socket.emit("poll:opened", {
+            poll: currentPoll,
+            results: computeResults(currentPoll),
+            remainingMs: null
+          });
+        } else {
+          socket.emit("poll:closed", {
+            poll: currentPoll,
+            results: computeResults(currentPoll)
+          });
+        }
+      }
       return;
     }
 
@@ -178,6 +194,23 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
         room: oldRoom,
         members: getMembers(oldRoom)
       });
+    }
+
+    // Send current open or closed poll to the socket
+    const currentPoll = getCurrentPoll(payload.room);
+    if (currentPoll !== null) {
+      if (currentPoll.open) {
+        socket.emit("poll:opened", {
+          poll: currentPoll,
+          results: computeResults(currentPoll),
+          remainingMs: null
+        });
+      } else {
+        socket.emit("poll:closed", {
+          poll: currentPoll,
+          results: computeResults(currentPoll)
+        });
+      }
     }
   });
 
