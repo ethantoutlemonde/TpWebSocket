@@ -1,0 +1,18 @@
+services:
+  server:
+    build:
+      context: ./server
+    ports:
+      - "3001:3001"
+    environment:
+      HOST_TOKEN: ${HOST_TOKEN:-token-test}
+      PORT: ${PORT:-3001}
+      CORS_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:3000}
+
+  client:
+    build:
+      context: ./client
+    ports:
+      - "3000:3000"
+    environment:
+      SERVER_URL: ${SERVER_URL:-http://localhost:3001}
