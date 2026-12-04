@@ -6,6 +6,11 @@ import { participants, ROOMS } from "./state";
 import type { ClientToServerEvents, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
 import { isJoinRoomPayload } from "./types";
 
+const hostToken = process.env.HOST_TOKEN?.trim();
+if (!hostToken) {
+  throw new Error("HOST_TOKEN est requis");
+}
+
 const app = express();
 const httpServer = createServer(app);
 const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
@@ -13,6 +18,21 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string,
   cors: {
     origin: process.env.CORS_ORIGIN || "http://localhost:3000"
   }
+});
+
+const hostNamespace = io.of("/host");
+
+hostNamespace.use((socket, next) => {
+  if (socket.handshake.auth.token !== hostToken) {
+    next(new Error("Token invalide"));
+    return;
+  }
+
+  next();
+});
+
+hostNamespace.on("connection", (socket) => {
+  void socket.join("hosts");
 });
 
 io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>) => {
