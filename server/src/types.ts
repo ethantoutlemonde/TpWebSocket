@@ -54,6 +54,11 @@ export type RoomJoinAck =
   | { ok: true; room: string }
   | { ok: false; reason: "Salle inconnue" };
 
+export type RoomMembersData = {
+  room: string;
+  members: string[];
+};
+
 export interface ClientToServerEvents {
   "room:join"(payload: unknown, ack: (response: RoomJoinAck) => void): void;
   joinRoom(payload: unknown): void;
@@ -64,7 +69,8 @@ export interface ClientToServerEvents {
 }
 
 export interface ServerToClientEvents {
-  "room:members"(members: string[]): void;
+  "rooms:list"(rooms: readonly string[]): void;
+  "room:members"(data: RoomMembersData): void;
   roomStats(stats: RoomStats): void;
   pollCreated(poll: Poll): void;
   pollClosed(results: Results): void;

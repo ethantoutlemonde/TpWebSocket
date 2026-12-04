@@ -17,6 +17,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string,
 
 io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>) => {
   socket.data.pseudo = "";
+  socket.emit("rooms:list", ROOMS);
 
   socket.on("room:join", (payload: unknown, ack: unknown) => {
     if (typeof ack !== "function") return;
@@ -32,7 +33,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
 
     const existing = participants.get(pseudo);
     if (existing?.room === payload.room) {
-      socket.emit("room:members", getMembers(payload.room));
+      socket.emit("room:members", { room: payload.room, members: getMembers(payload.room) });
       respond({ ok: true, room: payload.room });
       return;
     }
@@ -47,10 +48,16 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
 
     respond({ ok: true, room: payload.room });
 
-    io.to(roomKey(payload.room)).emit("room:members", getMembers(payload.room));
+    io.to(roomKey(payload.room)).emit("room:members", {
+      room: payload.room,
+      members: getMembers(payload.room)
+    });
 
     if (oldRoom !== null) {
-      io.to(roomKey(oldRoom)).emit("room:members", getMembers(oldRoom));
+      io.to(roomKey(oldRoom)).emit("room:members", {
+        room: oldRoom,
+        members: getMembers(oldRoom)
+      });
     }
   });
 
@@ -65,7 +72,10 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
     participants.delete(pseudo);
 
     if (room !== null) {
-      io.to(roomKey(room)).emit("room:members", getMembers(room));
+      io.to(roomKey(room)).emit("room:members", {
+        room,
+        members: getMembers(room)
+      });
     }
   });
 });

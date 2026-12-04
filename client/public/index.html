@@ -1,9 +1,103 @@
 <!doctype html>
-<html>
+<html lang="fr">
   <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Participants</title>
+    <style>
+      :root { font-family: system-ui, sans-serif; color: #172033; background: #f4f7fb; }
+      body { margin: 0; min-height: 100vh; }
+      main { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
+      h1 { margin-bottom: 24px; }
+      section { margin-bottom: 24px; padding: 20px; border-radius: 12px; background: white; box-shadow: 0 6px 24px rgb(23 32 51 / 8%); }
+      #rooms, #members { display: flex; flex-wrap: wrap; gap: 8px; }
+      button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; background: #2563eb; color: white; }
+      button:hover { background: #1d4ed8; }
+      #members { list-style: none; padding: 0; }
+      #members li { padding: 8px 12px; border-radius: 999px; background: #eaf1ff; }
+      input { box-sizing: border-box; width: 220px; max-width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+      #status { min-height: 22px; color: #b91c1c; }
+      #poll { min-height: 40px; }
+    </style>
   </head>
   <body>
-    <h1>Participants</h1>
+    <main>
+      <h1>Participants</h1>
+
+      <section>
+        <label for="pseudo">Pseudo</label>
+        <input id="pseudo" type="text" autocomplete="nickname">
+      </section>
+
+      <section>
+        <h2>Salles</h2>
+        <div id="rooms"></div>
+      </section>
+
+      <section>
+        <h2>Présents</h2>
+        <ul id="members"></ul>
+      </section>
+
+      <section>
+        <h2>Sondage</h2>
+        <div id="poll"></div>
+        <p id="status" role="status"></p>
+      </section>
+    </main>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/config.js"></script>
+    <script>
+      const socket = io(window.APP_CONFIG.SERVER_URL, { transports: ["websocket"] });
+      const roomsContainer = document.querySelector("#rooms");
+      const membersContainer = document.querySelector("#members");
+      const pseudoInput = document.querySelector("#pseudo");
+      const pollContainer = document.querySelector("#poll");
+      const statusContainer = document.querySelector("#status");
+
+      let currentRoom = null;
+
+      socket.on("rooms:list", (rooms) => {
+        roomsContainer.replaceChildren();
+
+        for (const room of rooms) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = room;
+          button.addEventListener("click", () => {
+            const pseudo = pseudoInput.value.trim();
+            statusContainer.textContent = "";
+
+            if (pseudo === "") {
+              statusContainer.textContent = "Saisissez un pseudo.";
+              return;
+            }
+
+            socket.emit("room:join", { room, pseudo }, (ack) => {
+              if (!ack.ok) {
+                statusContainer.textContent = ack.reason;
+                return;
+              }
+
+              currentRoom = ack.room;
+              pollContainer.replaceChildren();
+            });
+          });
+          roomsContainer.append(button);
+        }
+      });
+
+      socket.on("room:members", (data) => {
+        if (data.room !== currentRoom) return;
+
+        membersContainer.replaceChildren();
+        for (const member of data.members) {
+          const item = document.createElement("li");
+          item.textContent = member;
+          membersContainer.append(item);
+        }
+      });
+    </script>
   </body>
 </html>
