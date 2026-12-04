@@ -40,7 +40,6 @@ export type CreatePollPayload = {
 };
 
 export type VotePayload = {
-  room: string;
   pollId: number;
   choice: string;
 };
@@ -88,10 +87,20 @@ export type RoomMembersData = {
   members: string[];
 };
 
+export type VoteCastAck =
+  | { ok: true }
+  | { ok: false, reason: string };
+
+export type PollResultsData = {
+  pollId: number;
+  results: Results;
+};
+
 export interface ClientToServerEvents {
   "room:join"(payload: unknown, ack: (response: RoomJoinAck) => void): void;
   "poll:open"(payload: unknown, ack: (response: PollOpenAck) => void): void;
   "poll:close"(payload: unknown, ack: (response: PollCloseAck) => void): void;
+  "vote:cast"(payload: unknown, ack: (response: VoteCastAck) => void): void;
   joinRoom(payload: unknown): void;
   leaveRoom(payload: unknown): void;
   createPoll(payload: unknown): void;
@@ -104,6 +113,7 @@ export interface ServerToClientEvents {
   "room:members"(data: RoomMembersData): void;
   "poll:opened"(data: PollOpenedData): void;
   "poll:closed"(data: PollClosedData): void;
+  "poll:results"(data: PollResultsData): void;
   roomStats(stats: RoomStats): void;
   pollCreated(poll: Poll): void;
   pollClosed(results: Results): void;
@@ -143,8 +153,7 @@ export function isCreatePollPayload(payload: unknown): payload is CreatePollPayl
 export function isVotePayload(payload: unknown): payload is VotePayload {
   if (typeof payload !== "object" || payload === null) return false;
   const value = payload as Record<string, unknown>;
-  return typeof value.room === "string"
-    && typeof value.pollId === "number"
+  return typeof value.pollId === "number"
     && typeof value.choice === "string";
 }
 

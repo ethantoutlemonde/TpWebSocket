@@ -57,8 +57,10 @@
       const statusContainer = document.querySelector("#status");
 
       let currentRoom = null;
+      let displayedPollId = null;
 
       function renderPoll(poll, results, closed) {
+        displayedPollId = poll.id;
         pollContainer.replaceChildren();
 
         const question = document.createElement("h3");
@@ -78,6 +80,20 @@
           button.type = "button";
           button.textContent = choice;
           button.disabled = closed;
+          button.addEventListener("click", () => {
+            statusContainer.textContent = "";
+            socket.emit("vote:cast", { pollId: poll.id, choice }, (ack) => {
+              if (!ack.ok) {
+                statusContainer.textContent = ack.reason;
+                return;
+              }
+
+              statusContainer.textContent = "Vote pris en compte";
+              pollContainer.querySelectorAll("button").forEach((choiceButton) => {
+                choiceButton.disabled = true;
+              });
+            });
+          });
 
           const result = document.createElement("span");
           result.textContent = ` : ${results[choice] ?? 0}`;
@@ -110,6 +126,7 @@
               }
 
               currentRoom = ack.room;
+              displayedPollId = null;
               pollContainer.replaceChildren();
             });
           });
@@ -136,6 +153,20 @@
       socket.on("poll:closed", (data) => {
         if (data.poll.room !== currentRoom) return;
         renderPoll(data.poll, data.results, true);
+      });
+
+      socket.on("poll:results", (data) => {
+        if (data.pollId !== displayedPollId) return;
+
+        const resultSpans = pollContainer.querySelectorAll("span");
+        const displayedButtons = pollContainer.querySelectorAll("button");
+
+        displayedButtons.forEach((button, index) => {
+          const span = resultSpans[index];
+          if (span !== undefined) {
+            span.textContent = ` : ${data.results[button.textContent] ?? 0}`;
+          }
+        });
       });
     </script>
   </body>

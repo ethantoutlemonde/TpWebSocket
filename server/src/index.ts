@@ -2,9 +2,9 @@ import express from "express";
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
 import { computeResults, getCurrentPoll, getMembers, getOpenPoll, roomKey } from "./helpers";
-import { participants, polls, ROOMS, takeNextPollId } from "./state";
-import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
-import { isJoinRoomPayload, isPollClosePayload, isPollOpenPayload } from "./types";
+import { participants, polls, ROOMS, takeNextPollId, votes } from "./state";
+import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData, VoteCastAck } from "./types";
+import { isJoinRoomPayload, isPollClosePayload, isPollOpenPayload, isVotePayload } from "./types";
 
 const hostToken = process.env.HOST_TOKEN?.trim();
 if (!hostToken) {
@@ -230,6 +230,63 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
         members: getMembers(room)
       });
     }
+  });
+
+  socket.on("vote:cast", (payload: unknown, ack: unknown) => {
+    if (typeof ack !== "function") return;
+
+    const respond = ack as (response: VoteCastAck) => void;
+
+    if (!isVotePayload(payload) || !Number.isFinite(payload.pollId)) {
+      respond({ ok: false, reason: "Requête invalide" });
+      return;
+    }
+
+    const poll = polls.find((item) => item.id === payload.pollId);
+    if (poll === undefined) {
+      respond({ ok: false, reason: "Sondage introuvable" });
+      return;
+    }
+
+    const participant = participants.get(socket.data.pseudo);
+    if (participant === undefined || participant.room !== poll.room) {
+      respond({ ok: false, reason: "Participant hors de la salle" });
+      return;
+    }
+
+    if (!poll.open) {
+      respond({ ok: false, reason: "Sondage clos" });
+      return;
+    }
+
+    if (!poll.choices.includes(payload.choice)) {
+      respond({ ok: false, reason: "Choix inconnu" });
+      return;
+    }
+
+    let pollVotes = votes.get(poll.id);
+    if (pollVotes?.has(participant.pseudo)) {
+      respond({ ok: false, reason: "Vote déjà fait" });
+      return;
+    }
+
+    if (pollVotes === undefined) {
+      pollVotes = new Map();
+      votes.set(poll.id, pollVotes);
+    }
+
+    pollVotes.set(participant.pseudo, {
+      pollId: poll.id,
+      pseudo: participant.pseudo,
+      choice: payload.choice
+    });
+
+    respond({ ok: true });
+
+    io.to(roomKey(poll.room)).emit("poll:results", {
+      pollId: poll.id,
+      results: computeResults(poll)
+    });
   });
 });
 
