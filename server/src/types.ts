@@ -58,7 +58,7 @@ export type PollOpenPayload = {
 
 export type PollOpenAck =
   | { ok: true; poll: Poll }
-  | { ok: false; reason: string };
+  | { ok: false, reason: string };
 
 export type PollOpenedData = {
   poll: Poll;
@@ -66,9 +66,22 @@ export type PollOpenedData = {
   remainingMs: number | null;
 };
 
+export type PollClosePayload = {
+  room: string;
+};
+
+export type PollCloseAck =
+  | { ok: true }
+  | { ok: false, reason: string };
+
+export type PollClosedData = {
+  poll: Poll;
+  results: Results;
+};
+
 export type RoomJoinAck =
   | { ok: true; room: string }
-  | { ok: false; reason: "Salle inconnue" };
+  | { ok: false, reason: "Salle inconnue" };
 
 export type RoomMembersData = {
   room: string;
@@ -78,6 +91,7 @@ export type RoomMembersData = {
 export interface ClientToServerEvents {
   "room:join"(payload: unknown, ack: (response: RoomJoinAck) => void): void;
   "poll:open"(payload: unknown, ack: (response: PollOpenAck) => void): void;
+  "poll:close"(payload: unknown, ack: (response: PollCloseAck) => void): void;
   joinRoom(payload: unknown): void;
   leaveRoom(payload: unknown): void;
   createPoll(payload: unknown): void;
@@ -89,10 +103,17 @@ export interface ServerToClientEvents {
   "rooms:list"(rooms: readonly string[]): void;
   "room:members"(data: RoomMembersData): void;
   "poll:opened"(data: PollOpenedData): void;
+  "poll:closed"(data: PollClosedData): void;
   roomStats(stats: RoomStats): void;
   pollCreated(poll: Poll): void;
   pollClosed(results: Results): void;
   error(message: string): void;
+}
+
+export function isPollClosePayload(payload: unknown): payload is PollClosePayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.room === "string";
 }
 
 export function isJoinRoomPayload(payload: unknown): payload is JoinRoomPayload {
@@ -146,4 +167,18 @@ export function isPollOpenedData(payload: unknown): payload is PollOpenedData {
   return typeof value.poll === "object"
     && typeof value.results === "object"
     && (typeof value.remainingMs === "number" || value.remainingMs === null);
+}
+
+export function isPollCloseAck(payload: unknown): payload is PollCloseAck {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return (value.ok === true)
+    || (value.ok === false && typeof value.reason === "string");
+}
+
+export function isPollClosedData(payload: unknown): payload is PollClosedData {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.poll === "object"
+    && typeof value.results === "object";
 }

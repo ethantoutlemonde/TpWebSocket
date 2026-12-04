@@ -49,6 +49,7 @@
 
         <div>
           <button id="open-poll" type="button">Ouvrir</button>
+          <button id="close-poll" type="button">Clôturer</button>
         </div>
         <p id="poll-status" role="status"></p>
       </section>
@@ -66,6 +67,7 @@
       let hostSocket = null;
 
       const openPollButton = document.querySelector("#open-poll");
+      const closePollButton = document.querySelector("#close-poll");
       const roomSelect = document.querySelector("#room");
       const questionInput = document.querySelector("#question");
       const choiceInputs = Array.from(document.querySelectorAll(".choice"));
@@ -90,6 +92,19 @@
           }
 
           pollStatus.textContent = `Sondage ouvert: ${ack.poll.question}`;
+        });
+      });
+
+      closePollButton.addEventListener("click", () => {
+        if (hostSocket === null || !hostSocket.connected) return;
+
+        hostSocket.emit("poll:close", { room: roomSelect.value }, (ack) => {
+          if (!ack.ok) {
+            pollStatus.textContent = ack.reason;
+            return;
+          }
+
+          pollStatus.textContent = `Sondage clôturé`;
         });
       });
 

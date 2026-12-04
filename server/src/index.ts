@@ -3,8 +3,8 @@ import { createServer } from "http";
 import { Server, Socket } from "socket.io";
 import { computeResults, getMembers, getOpenPoll, roomKey } from "./helpers";
 import { participants, polls, ROOMS, takeNextPollId } from "./state";
-import type { ClientToServerEvents, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
-import { isJoinRoomPayload, isPollOpenPayload } from "./types";
+import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
+import { isJoinRoomPayload, isPollClosePayload, isPollOpenPayload } from "./types";
 
 const hostToken = process.env.HOST_TOKEN?.trim();
 if (!hostToken) {
@@ -21,6 +21,19 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string,
 });
 
 const hostNamespace = io.of("/host");
+
+function closePoll(poll: Poll): boolean {
+  if (!poll.open) return false;
+
+  poll.open = false;
+  io.to(roomKey(poll.room)).emit("poll:closed", {
+    poll,
+    results: computeResults(poll)
+  });
+
+  // TODO étape 11: emitRoomStats(poll.room)
+  return true;
+}
 
 hostNamespace.use((socket, next) => {
   if (socket.handshake.auth.token !== hostToken) {
@@ -94,6 +107,31 @@ hostNamespace.on("connection", (socket) => {
     });
 
     // TODO étape 11: emitRoomStats(room)
+  });
+
+  socket.on("poll:close", (payload: unknown, ack: unknown) => {
+    if (typeof ack !== "function") return;
+
+    const respond = ack as (response: PollCloseAck) => void;
+
+    if (!isPollClosePayload(payload)) {
+      respond({ ok: false, reason: "Payload invalide" });
+      return;
+    }
+
+    if (!ROOMS.some((room) => room === payload.room)) {
+      respond({ ok: false, reason: "Salle inconnue" });
+      return;
+    }
+
+    const poll = getOpenPoll(payload.room);
+    if (poll === null) {
+      respond({ ok: false, reason: "Aucun sondage ouvert" });
+      return;
+    }
+
+    closePoll(poll);
+    respond({ ok: true });
   });
 });
 
