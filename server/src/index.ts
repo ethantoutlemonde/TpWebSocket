@@ -1,14 +1,18 @@
 import express from "express";
 import { createServer } from "http";
-import { Server } from "socket.io";
+import { Server, Socket } from "socket.io";
+import type { ClientToServerEvents, ServerToClientEvents, SocketData } from "./types";
 
 const app = express();
 const httpServer = createServer(app);
-const io = new Server(httpServer, {
+const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(httpServer, {
   transports: ["websocket"],
   cors: {
     origin: process.env.CORS_ORIGIN || "http://localhost:3000"
   }
+});
+
+io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>) => {
 });
 
 app.get("/health", (_req, res) => {

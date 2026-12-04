@@ -1,16 +1,95 @@
-type Participant = {
+export type Participant = {
   pseudo: string;
   room: string | null;
 };
-type Poll = {
+
+export type Poll = {
   id: number;
   room: string;
   question: string;
   choices: string[];
   open: boolean;
 };
-type Vote = {
+
+export type Vote = {
   pollId: Poll["id"];
   pseudo: Participant["pseudo"];
   choice: string;
 };
+
+export type Results = Record<string, number>;
+
+export type RoomStats = {
+  room: string;
+  participants: number;
+};
+
+export type SocketData = {
+  pseudo: string;
+};
+
+export type JoinRoomPayload = {
+  room: string;
+  pseudo: string;
+};
+
+export type CreatePollPayload = {
+  room: string;
+  question: string;
+  choices: string[];
+};
+
+export type VotePayload = {
+  room: string;
+  pollId: number;
+  choice: string;
+};
+
+export type ClosePollPayload = {
+  room: string;
+  pollId: number;
+};
+
+export interface ClientToServerEvents {
+  joinRoom(payload: unknown): void;
+  leaveRoom(payload: unknown): void;
+  createPoll(payload: unknown): void;
+  vote(payload: unknown): void;
+  closePoll(payload: unknown): void;
+}
+
+export interface ServerToClientEvents {
+  roomStats(stats: RoomStats): void;
+  pollCreated(poll: Poll): void;
+  pollClosed(results: Results): void;
+  error(message: string): void;
+}
+
+export function isJoinRoomPayload(payload: unknown): payload is JoinRoomPayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.room === "string" && typeof value.pseudo === "string";
+}
+
+export function isCreatePollPayload(payload: unknown): payload is CreatePollPayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.room === "string"
+    && typeof value.question === "string"
+    && Array.isArray(value.choices)
+    && value.choices.every((choice) => typeof choice === "string");
+}
+
+export function isVotePayload(payload: unknown): payload is VotePayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.room === "string"
+    && typeof value.pollId === "number"
+    && typeof value.choice === "string";
+}
+
+export function isClosePollPayload(payload: unknown): payload is ClosePollPayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const value = payload as Record<string, unknown>;
+  return typeof value.room === "string" && typeof value.pollId === "number";
+}
