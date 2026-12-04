@@ -21,7 +21,11 @@ export type Results = Record<string, number>;
 
 export type RoomStats = {
   room: string;
-  participants: number;
+  presents: number;
+  voted: number | null;
+  poll: Poll | null;
+  results: Record<string, number> | null;
+  remainingMs: number | null;
 };
 
 export type SocketData = {
@@ -53,6 +57,7 @@ export type PollOpenPayload = {
   room: string;
   question: string;
   choices: string[];
+  durationSec?: unknown;
 };
 
 export type PollOpenAck =
@@ -118,6 +123,8 @@ export interface ServerToClientEvents {
   pollCreated(poll: Poll): void;
   pollClosed(results: Results): void;
   error(message: string): void;
+  "host:snapshot"(stats: RoomStats[]): void;
+  "host:room-stats"(stats: RoomStats): void;
 }
 
 export function isPollClosePayload(payload: unknown): payload is PollClosePayload {

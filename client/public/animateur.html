@@ -15,6 +15,8 @@
       button:hover { background: #1d4ed8; }
       #status, #poll-status { min-height: 22px; color: #b91c1c; }
       [hidden] { display: none; }
+      table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+      th, td { border-bottom: 1px solid #e2e8f0; padding: 8px; text-align: left; }
     </style>
   </head>
   <body>
@@ -47,11 +49,29 @@
         <input class="choice" type="text" placeholder="Choix 3">
         <input class="choice" type="text" placeholder="Choix 4">
 
+        <label for="duration-sec">Durée (s)</label>
+        <input id="duration-sec" type="number" min="1" max="3600" step="1" placeholder="Sans limite">
+
         <div>
           <button id="open-poll" type="button">Ouvrir</button>
           <button id="close-poll" type="button">Clôturer</button>
         </div>
         <p id="poll-status" role="status"></p>
+
+        <h3>État des salles</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Salle</th>
+              <th>Présents</th>
+              <th>Votés / présents</th>
+              <th>Sondage</th>
+              <th>Secondes restantes</th>
+              <th>Résultats</th>
+            </tr>
+          </thead>
+          <tbody id="room-stats-body"></tbody>
+        </table>
       </section>
     </main>
 
@@ -71,6 +91,9 @@
       const roomSelect = document.querySelector("#room");
       const questionInput = document.querySelector("#question");
       const choiceInputs = Array.from(document.querySelectorAll(".choice"));
+      const durationInput = document.querySelector("#duration-sec");
+      const roomStatsBody = document.querySelector("#room-stats-body");
+      const roomStatsRows = new Map();
       const pollStatus = document.querySelector("#poll-status");
 
       openPollButton.addEventListener("click", () => {
@@ -81,11 +104,17 @@
           .map((input) => input.value.trim())
           .filter((choice) => choice !== "");
 
-        hostSocket.emit("poll:open", {
+        const payload = {
           room: roomSelect.value,
           question: questionInput.value,
           choices
-        }, (ack) => {
+        };
+        const durationValue = durationInput.value.trim();
+        if (durationValue !== "") {
+          payload.durationSec = Number(durationValue);
+        }
+
+        hostSocket.emit("poll:open", payload, (ack) => {
           if (!ack.ok) {
             pollStatus.textContent = ack.reason;
             return;
@@ -139,7 +168,42 @@
           loginContainer.hidden = true;
           panelContainer.hidden = false;
         });
+
+        hostSocket.on("host:snapshot", (stats) => {
+          roomStatsBody.replaceChildren();
+          roomStatsRows.clear();
+          stats.forEach(updateRoomStats);
+        });
+
+        hostSocket.on("host:room-stats", updateRoomStats);
       });
+
+      function updateRoomStats(stats) {
+        let row = roomStatsRows.get(stats.room);
+        if (row === undefined) {
+          row = document.createElement("tr");
+          for (let index = 0; index < 6; index += 1) {
+            row.append(document.createElement("td"));
+          }
+          roomStatsRows.set(stats.room, row);
+          roomStatsBody.append(row);
+        }
+
+        const cells = row.querySelectorAll("td");
+        const votedText = stats.voted === null ? "—" : `${stats.voted} / ${stats.presents}`;
+        const pollText = stats.poll === null ? "Aucun" : (stats.poll.open ? "Ouvert" : "Clos");
+        const remainingText = stats.remainingMs === null ? "—" : String(Math.max(0, Math.ceil(stats.remainingMs / 1000)));
+        const resultsText = stats.results === null
+          ? "—"
+          : Object.entries(stats.results).map(([choice, count]) => `${choice}: ${count}`).join(" · ");
+
+        cells[0].textContent = stats.room;
+        cells[1].textContent = String(stats.presents);
+        cells[2].textContent = votedText;
+        cells[3].textContent = pollText;
+        cells[4].textContent = remainingText;
+        cells[5].textContent = resultsText;
+      }
     </script>
   </body>
 </html>

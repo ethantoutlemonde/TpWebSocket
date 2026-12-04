@@ -1,9 +1,9 @@
 import express from "express";
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { computeResults, getCurrentPoll, getMembers, getOpenPoll, roomKey } from "./helpers";
-import { participants, polls, ROOMS, takeNextPollId, votes } from "./state";
-import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData, VoteCastAck } from "./types";
+import { computeResults, getCurrentPoll, getMembers, getOpenPoll, roomKey, countVoted } from "./helpers";
+import { participants, polls, pollEndsAt, pollTimers, ROOMS, takeNextPollId, votes } from "./state";
+import type { ClientToServerEvents, Poll, PollCloseAck, PollOpenAck, RoomJoinAck, RoomStats, ServerToClientEvents, SocketData, VoteCastAck } from "./types";
 import { isJoinRoomPayload, isPollClosePayload, isPollOpenPayload, isVotePayload } from "./types";
 
 const hostToken = process.env.HOST_TOKEN?.trim();
@@ -22,8 +22,35 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string,
 
 const hostNamespace = io.of("/host");
 
+function getRemainingMs(poll: Poll): number | null {
+  const endsAt = pollEndsAt.get(poll.id);
+  if (endsAt === undefined) return null;
+  return Math.max(0, endsAt - Date.now());
+}
+
+function buildRoomStats(room: string): RoomStats {
+  const poll = getCurrentPoll(room);
+  return {
+    room,
+    presents: getMembers(room).length,
+    voted: poll ? countVoted(poll, room) : null,
+    poll,
+    results: poll ? computeResults(poll) : null,
+    remainingMs: poll?.open ? getRemainingMs(poll) : null
+  };
+}
+
+function emitRoomStats(room: string): void {
+  hostNamespace.to("hosts").emit("host:room-stats", buildRoomStats(room));
+}
+
 function closePoll(poll: Poll): boolean {
   if (!poll.open) return false;
+
+  const timer = pollTimers.get(poll.id);
+  if (timer !== undefined) clearTimeout(timer);
+  pollTimers.delete(poll.id);
+  pollEndsAt.delete(poll.id);
 
   poll.open = false;
   io.to(roomKey(poll.room)).emit("poll:closed", {
@@ -31,7 +58,7 @@ function closePoll(poll: Poll): boolean {
     results: computeResults(poll)
   });
 
-  // TODO étape 11: emitRoomStats(poll.room)
+  emitRoomStats(poll.room);
   return true;
 }
 
@@ -46,6 +73,7 @@ hostNamespace.use((socket, next) => {
 
 hostNamespace.on("connection", (socket) => {
   void socket.join("hosts");
+  socket.emit("host:snapshot", ROOMS.map(buildRoomStats));
 
   socket.on("poll:open", (payload: unknown, ack: unknown) => {
     if (typeof ack !== "function") return;
@@ -89,6 +117,18 @@ hostNamespace.on("connection", (socket) => {
       return;
     }
 
+    let durationSec: number | null = null;
+    if (payload.durationSec !== undefined && payload.durationSec !== null) {
+      if (typeof payload.durationSec !== "number"
+        || !Number.isInteger(payload.durationSec)
+        || payload.durationSec < 1
+        || payload.durationSec > 3600) {
+        respond({ ok: false, reason: "Durée invalide: entier entre 1 et 3600 requis" });
+        return;
+      }
+      durationSec = payload.durationSec;
+    }
+
     const poll = {
       id: takeNextPollId(),
       room: payload.room,
@@ -98,15 +138,24 @@ hostNamespace.on("connection", (socket) => {
     };
 
     polls.push(poll);
+
+    if (durationSec !== null) {
+      pollEndsAt.set(poll.id, Date.now() + durationSec * 1000);
+      const timer = setTimeout(() => {
+        closePoll(poll);
+      }, durationSec * 1000);
+      pollTimers.set(poll.id, timer);
+    }
+
     respond({ ok: true, poll });
 
     io.to(roomKey(payload.room)).emit("poll:opened", {
       poll,
       results: computeResults(poll),
-      remainingMs: null
+      remainingMs: getRemainingMs(poll)
     });
 
-    // TODO étape 11: emitRoomStats(room)
+    emitRoomStats(payload.room);
   });
 
   socket.on("poll:close", (payload: unknown, ack: unknown) => {
@@ -162,7 +211,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
           socket.emit("poll:opened", {
             poll: currentPoll,
             results: computeResults(currentPoll),
-            remainingMs: null
+            remainingMs: getRemainingMs(currentPoll)
           });
         } else {
           socket.emit("poll:closed", {
@@ -171,6 +220,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
           });
         }
       }
+      emitRoomStats(payload.room);
       return;
     }
 
@@ -203,7 +253,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
         socket.emit("poll:opened", {
           poll: currentPoll,
           results: computeResults(currentPoll),
-          remainingMs: null
+          remainingMs: getRemainingMs(currentPoll)
         });
       } else {
         socket.emit("poll:closed", {
@@ -211,6 +261,11 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
           results: computeResults(currentPoll)
         });
       }
+    }
+
+    emitRoomStats(payload.room);
+    if (oldRoom !== null) {
+      emitRoomStats(oldRoom);
     }
   });
 
@@ -229,6 +284,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
         room,
         members: getMembers(room)
       });
+      emitRoomStats(room);
     }
   });
 
@@ -259,7 +315,7 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
       return;
     }
 
-    if (!poll.choices.includes(payload.choice)) {
+    if (poll.choices.includes(payload.choice) === false) {
       respond({ ok: false, reason: "Choix inconnu" });
       return;
     }
@@ -287,6 +343,8 @@ io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, 
       pollId: poll.id,
       results: computeResults(poll)
     });
+
+    emitRoomStats(poll.room);
   });
 });
 

@@ -43,6 +43,7 @@
         <h2>Sondage</h2>
         <div id="poll"></div>
         <p id="status" role="status"></p>
+        <p id="countdown" role="timer"></p>
       </section>
     </main>
 
@@ -55,13 +56,45 @@
       const pseudoInput = document.querySelector("#pseudo");
       const pollContainer = document.querySelector("#poll");
       const statusContainer = document.querySelector("#status");
+      const countdownContainer = document.querySelector("#countdown");
 
       let currentRoom = null;
       let displayedPollId = null;
+      let countdownInterval = null;
+      let countdownDeadline = null;
+
+      function clearCountdown() {
+        if (countdownInterval !== null) {
+          clearInterval(countdownInterval);
+          countdownInterval = null;
+        }
+        countdownDeadline = null;
+        countdownContainer.textContent = "";
+      }
+
+      function startCountdown(remainingMs) {
+        clearCountdown();
+        countdownDeadline = Date.now() + remainingMs;
+
+        const updateCountdown = () => {
+          const remainingSeconds = Math.max(0, Math.ceil((countdownDeadline - Date.now()) / 1000));
+          if (remainingSeconds === 0) {
+            countdownContainer.textContent = "Clôture…";
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+            return;
+          }
+          countdownContainer.textContent = `${remainingSeconds} s restantes`;
+        };
+
+        updateCountdown();
+        countdownInterval = setInterval(updateCountdown, 500);
+      }
 
       function renderPoll(poll, results, closed) {
         displayedPollId = poll.id;
         pollContainer.replaceChildren();
+        countdownContainer.textContent = "";
 
         const question = document.createElement("h3");
         question.textContent = poll.question;
@@ -71,6 +104,8 @@
           const closedLabel = document.createElement("p");
           closedLabel.textContent = "Sondage clos";
           pollContainer.append(closedLabel);
+        } else {
+          startCountdown(30); // Démarre un compte à rebours de 30 secondes
         }
 
         for (const choice of poll.choices) {
@@ -127,6 +162,7 @@
 
               currentRoom = ack.room;
               displayedPollId = null;
+              clearCountdown();
               pollContainer.replaceChildren();
             });
           });
@@ -147,11 +183,16 @@
 
       socket.on("poll:opened", (data) => {
         if (data.poll.room !== currentRoom) return;
+        clearCountdown();
         renderPoll(data.poll, data.results, false);
+        if (data.remainingMs !== null) {
+          startCountdown(data.remainingMs);
+        }
       });
 
       socket.on("poll:closed", (data) => {
         if (data.poll.room !== currentRoom) return;
+        clearCountdown();
         renderPoll(data.poll, data.results, true);
       });
 
