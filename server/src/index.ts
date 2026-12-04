@@ -1,10 +1,10 @@
 import express from "express";
 import { createServer } from "http";
 import { Server, Socket } from "socket.io";
-import { getMembers, roomKey } from "./helpers";
-import { participants, ROOMS } from "./state";
-import type { ClientToServerEvents, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
-import { isJoinRoomPayload } from "./types";
+import { computeResults, getMembers, getOpenPoll, roomKey } from "./helpers";
+import { participants, polls, ROOMS, takeNextPollId } from "./state";
+import type { ClientToServerEvents, PollOpenAck, RoomJoinAck, ServerToClientEvents, SocketData } from "./types";
+import { isJoinRoomPayload, isPollOpenPayload } from "./types";
 
 const hostToken = process.env.HOST_TOKEN?.trim();
 if (!hostToken) {
@@ -33,6 +33,68 @@ hostNamespace.use((socket, next) => {
 
 hostNamespace.on("connection", (socket) => {
   void socket.join("hosts");
+
+  socket.on("poll:open", (payload: unknown, ack: unknown) => {
+    if (typeof ack !== "function") return;
+
+    const respond = ack as (response: PollOpenAck) => void;
+
+    if (!isPollOpenPayload(payload)) {
+      respond({ ok: false, reason: "Payload invalide" });
+      return;
+    }
+
+    if (!ROOMS.some((room) => room === payload.room)) {
+      respond({ ok: false, reason: "Salle inconnue" });
+      return;
+    }
+
+    const question = payload.question.trim();
+    if (question === "") {
+      respond({ ok: false, reason: "Question vide" });
+      return;
+    }
+
+    const choices = payload.choices.map((choice) => choice.trim());
+    if (choices.length < 2 || choices.length > 4) {
+      respond({ ok: false, reason: "Choix: entre 2 et 4 éléments requis" });
+      return;
+    }
+
+    if (choices.some((choice) => choice === "")) {
+      respond({ ok: false, reason: "Choix invalide" });
+      return;
+    }
+
+    if (new Set(choices).size !== choices.length) {
+      respond({ ok: false, reason: "Choix dupliqués" });
+      return;
+    }
+
+    if (getOpenPoll(payload.room) !== null) {
+      respond({ ok: false, reason: "Sondage déjà ouvert" });
+      return;
+    }
+
+    const poll = {
+      id: takeNextPollId(),
+      room: payload.room,
+      question,
+      choices,
+      open: true
+    };
+
+    polls.push(poll);
+    respond({ ok: true, poll });
+
+    io.to(roomKey(payload.room)).emit("poll:opened", {
+      poll,
+      results: computeResults(poll),
+      remainingMs: null
+    });
+
+    // TODO étape 11: emitRoomStats(room)
+  });
 });
 
 io.on("connection", (socket: Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>) => {

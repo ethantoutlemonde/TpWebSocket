@@ -10,10 +10,10 @@
       main { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
       section { margin-bottom: 24px; padding: 20px; border-radius: 12px; background: white; box-shadow: 0 6px 24px rgb(23 32 51 / 8%); }
       label { display: block; margin-bottom: 8px; }
-      input { box-sizing: border-box; width: 260px; max-width: 100%; margin-right: 8px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+      input, select { box-sizing: border-box; width: 260px; max-width: 100%; margin-right: 8px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
       button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; background: #2563eb; color: white; }
       button:hover { background: #1d4ed8; }
-      #status { min-height: 22px; color: #b91c1c; }
+      #status, #poll-status { min-height: 22px; color: #b91c1c; }
       [hidden] { display: none; }
     </style>
   </head>
@@ -30,6 +30,27 @@
 
       <section id="panel" hidden>
         <h2>Panneau animateur</h2>
+
+        <label for="room">Salle</label>
+        <select id="room">
+          <option value="Salle A">Salle A</option>
+          <option value="Salle B">Salle B</option>
+          <option value="Salle C">Salle C</option>
+        </select>
+
+        <label for="question">Question</label>
+        <input id="question" type="text">
+
+        <label>Choix</label>
+        <input class="choice" type="text" placeholder="Choix 1">
+        <input class="choice" type="text" placeholder="Choix 2">
+        <input class="choice" type="text" placeholder="Choix 3">
+        <input class="choice" type="text" placeholder="Choix 4">
+
+        <div>
+          <button id="open-poll" type="button">Ouvrir</button>
+        </div>
+        <p id="poll-status" role="status"></p>
       </section>
     </main>
 
@@ -43,6 +64,34 @@
       const panelContainer = document.querySelector("#panel");
 
       let hostSocket = null;
+
+      const openPollButton = document.querySelector("#open-poll");
+      const roomSelect = document.querySelector("#room");
+      const questionInput = document.querySelector("#question");
+      const choiceInputs = Array.from(document.querySelectorAll(".choice"));
+      const pollStatus = document.querySelector("#poll-status");
+
+      openPollButton.addEventListener("click", () => {
+        if (hostSocket === null || !hostSocket.connected) return;
+
+        pollStatus.textContent = "";
+        const choices = choiceInputs
+          .map((input) => input.value.trim())
+          .filter((choice) => choice !== "");
+
+        hostSocket.emit("poll:open", {
+          room: roomSelect.value,
+          question: questionInput.value,
+          choices
+        }, (ack) => {
+          if (!ack.ok) {
+            pollStatus.textContent = ack.reason;
+            return;
+          }
+
+          pollStatus.textContent = `Sondage ouvert: ${ack.poll.question}`;
+        });
+      });
 
       connectButton.addEventListener("click", () => {
         const token = tokenInput.value.trim();

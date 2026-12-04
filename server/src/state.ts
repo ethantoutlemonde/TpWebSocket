@@ -8,3 +8,9 @@ export let nextPollId = 1;
 export const votes = new Map<number, Map<string, Vote>>();
 export const pollEndsAt = new Map<number, number>();
 export const pollTimers = new Map<number, NodeJS.Timeout>();
+
+export function takeNextPollId(): number {
+  const id = nextPollId;
+  nextPollId += 1;
+  return id;
+}
